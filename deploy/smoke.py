@@ -127,6 +127,11 @@ def main():
     print("Question types, knowledge tags, versioning and review passed")
 
 
+    for size, status in ((0, 422), (1, 200), (100, 200), (101, 422)):
+        page = check(student, f"/courses?size={size}", status)
+        if status == 200:
+            assert len(page) <= size
+    assert check(student, "/courses?q=missing_course_w10", 200) == []
     title = "W03 course demonstration"
     draft = check(teacher, "/courses", 201, "POST", {"title": title, "description": "Intro"})
     path = "/courses/" + draft["id"]
@@ -217,6 +222,23 @@ def main():
     different = [index for index in range(len(current["question"]["options"])) if [index] != answer["selection"]][0]
     check(student, ap + "/answers", 409, "POST", {**answer, "selection": [different]})
     current = results[0]
+    competing = {"eventId": "assessment-second", "versionId": current["question"]["id"], "selection": [0]}
+    def race(index):
+        cookie, user = student
+        body = json.dumps({**competing, "eventId": competing["eventId"] + str(index)}).encode()
+        req = Request(BASE + "/api/v1" + ap + "/answers", body, {
+            "Content-Type": "application/json", "Cookie": cookie, "X-CSRF-Token": user["csrfToken"],
+        })
+        try:
+            with urlopen(req, timeout=5) as response:
+                return response.status, json.load(response)
+        except HTTPError as error:
+            return error.code, None
+    with ThreadPoolExecutor(2) as executor:
+        competing_results = list(executor.map(race, range(2)))
+    assert sorted(status for status, _ in competing_results) == [200, 409]
+    current = next(result for status, result in competing_results if status == 200)
+    assert current["step"] == 3
     while current["state"] == "OPEN":
         current = check(student, ap + "/answers", 200, "POST", {
             "eventId": "assessment-" + str(current["step"]), "versionId": current["question"]["id"], "selection": [0],
@@ -255,10 +277,15 @@ def main():
         stream = check(student, chat_path + "/messages", 200, "POST", {"text": "Explain sets"}, raw=True)
         assert b"event: delta" in stream and b"event: done" in stream
         assert check(student, chat_path, 200)[0]["status"] == "COMPLETE"
+        for length in (0, 2001):
+            check(student, chat_path + "/messages", 422, "POST", {"text": "x" * length}, raw=True)
+        for length in (1, 2000):
+            boundary = check(student, chat_path + "/messages", 200, "POST", {"text": "x" * length}, raw=True)
+            assert b"event: done" in boundary
         stopped = check(student, chat_path + "/messages", 200, "POST", {"text": "fixture-timeout"}, raw=True)
         assert b"event: error" in stopped and b"event: done" not in stopped
         assert check(student, chat_path, 200)[-1]["status"] == "FAILED"
-        for _ in range(8):
+        for _ in range(6):
             check(student, chat_path + "/messages", 200, "POST", {"text": "Explain again"}, raw=True)
         check(student, chat_path + "/messages", 429, "POST", {"text": "Too many"}, raw=True)
         real_lesson = check(teacher, "/courses/1001", 200)["lessons"][0]["id"]

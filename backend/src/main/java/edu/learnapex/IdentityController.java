@@ -8,7 +8,6 @@ import java.util.Base64;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
@@ -113,11 +112,6 @@ class IdentityController {
             throw error(HttpStatus.NOT_FOUND);
         }
         return ResponseEntity.noContent().build();
-    }
-
-    @ExceptionHandler(RedisConnectionFailureException.class)
-    ResponseEntity<Map<String, String>> redisUnavailable() {
-        return ResponseEntity.status(503).body(Map.of("code", "SESSION_STORE_UNAVAILABLE"));
     }
 
     private Account lookup(String column, Object value) {

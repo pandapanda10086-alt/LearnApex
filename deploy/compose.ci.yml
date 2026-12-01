@@ -1,0 +1,19 @@
+services:
+  model-fixture:
+    image: python:3.12-alpine
+    volumes:
+      - ./mock_model.py:/fixture.py:ro
+    environment:
+      MOCK_MODEL_HOST: 0.0.0.0
+    command: ["python","/fixture.py"]
+  backend:
+    depends_on:
+      model-fixture:
+        condition: service_started
+    environment:
+      MODEL_CHAT_URL: http://model-fixture:38012/chat/completions
+      MODEL_API_KEY: fixture
+      MODEL_NAME: fixture
+      MODEL_TIMEOUT_SECONDS: 1
+      RECOMMENDATION_SALT: ci-fixture-salt-learnapex-123
+      IMPORT_ALLOWED_HOSTS: example.org

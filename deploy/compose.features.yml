@@ -1,0 +1,8 @@
+services:
+  backend:
+    environment:
+      RECOMMENDATION_SALT: ${RECOMMENDATION_SALT:-}
+      IMPORT_ALLOWED_HOSTS: ${IMPORT_ALLOWED_HOSTS:-}
+      MODEL_CHAT_URL: ${MODEL_CHAT_URL:-}
+      MODEL_API_KEY: ${MODEL_API_KEY:-}
+      MODEL_NAME: ${MODEL_NAME:-}

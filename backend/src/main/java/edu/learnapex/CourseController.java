@@ -57,6 +57,9 @@ class CourseController {
                 SELECT id,title,url,state FROM resource WHERE lesson_id=?
                 AND (?=FALSE OR state='PUBLISHED') ORDER BY id
                 """, lessonId, student).stream().map(this::stringId).toList());
+            if(!student) lesson.put("knowledgeIds",db.queryForList(
+                "SELECT CAST(knowledge_id AS CHAR) FROM lesson_knowledge WHERE lesson_id=? ORDER BY knowledge_id",
+                String.class,lessonId));
             stringId(lesson);
         }
         course.put("lessons", lessons);

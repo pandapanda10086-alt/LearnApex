@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
+@org.springframework.scheduling.annotation.EnableScheduling
 @SpringBootApplication
 public class LearnApexApplication {
     public static void main(String[] args) {

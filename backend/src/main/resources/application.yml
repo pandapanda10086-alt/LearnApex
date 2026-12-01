@@ -1,4 +1,7 @@
 spring:
+  mvc:
+    async:
+      request-timeout: 65s
   datasource:
     url: ${DB_URL:jdbc:mysql://localhost:3306/learnapex}
     username: ${DB_USER:learnapex}

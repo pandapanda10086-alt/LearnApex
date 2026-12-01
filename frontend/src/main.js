@@ -2,11 +2,15 @@ import { createApp } from 'vue/dist/vue.esm-bundler.js'
 
 import { bankPanel } from './bank.js'
 
+import { assessmentPanel } from './assessment.js'
+import { learnerPanel } from './learner.js'
+import { operationsPanel } from './operations.js'
+
 createApp({
-  components: { bankPanel },
+  components: { bankPanel, assessmentPanel, learnerPanel, operationsPanel },
   data: () => ({
     user: null, username: '', password: '', currentPassword: '', newPassword: '',
-    query: '', page: 1, courses: [], course: null, activeLesson: null, progress: 0, pending: null, editor: null, targetId: '', message: '', busy: false,
+    query: '', page: 1, courses: [], course: null, activeLesson: null, progress: 0, pending: null, tagging: null, tagText: '', editor: null, targetId: '', message: '', busy: false,
   }),
   async mounted() {
     try {
@@ -121,6 +125,14 @@ createApp({
         await this.openCourse(id, false)
       }
     },
+    async saveTags(lesson) {
+      const points = this.tagText.trim() ? this.tagText.trim().split(/\s*[,，]\s*/) : []
+      await this.run(this.lessonPath(lesson) + '/knowledge', 'PUT', { points }, () => {
+        this.tagging = null
+        lesson.knowledgeIds = points
+        this.message = '章节知识点已保存。'
+      })
+    },
     async saveProgress() {
       const lessonId = this.activeLesson
       const progress = Number(this.progress)
@@ -183,6 +195,7 @@ createApp({
         <button v-if="user.role === 'STUDENT' && course.resumeLessonId" :disabled="busy"
           @click="activeLesson = course.resumeLessonId; syncProgress()">继续学习</button>
         <bank-panel v-if="user.role !== 'STUDENT'" :key="course.id" :course="course" :user="user" />
+        <assessment-panel v-if="user.role !== 'ADMIN'" :key="'assessment-' + course.id" :course="course" :user="user" />
         <h3>章节</h3>
         <p v-if="!course.lessons.length">暂无章节。</p>
         <section v-for="lesson in course.lessons" :key="lesson.id">
@@ -192,6 +205,12 @@ createApp({
           <div v-if="activeLesson === lesson.id">
             <p style="white-space:pre-wrap">{{lesson.body}}</p>
             <div v-if="user.role === 'TEACHER' && course.state !== 'ARCHIVED'">
+              <button v-if="lesson.state !== 'ARCHIVED'" :disabled="busy"
+                @click="tagging = lesson.id; tagText = lesson.knowledgeIds.join(',')">关联知识点</button>
+              <form v-if="tagging === lesson.id" @submit.prevent="saveTags(lesson)">
+                <label>知识点编号，逗号分隔 <input v-model="tagText"></label>
+                <button :disabled="busy">保存关联</button>
+              </form>
               <button :disabled="busy" @click="editContent(lessonPath(lesson), lesson, 'lesson')">编辑章节</button>
               <button v-if="lesson.state !== 'PUBLISHED'" :disabled="busy" @click="changeState(lessonPath(lesson), 'publish')">发布章节</button>
               <button v-if="lesson.state !== 'ARCHIVED'" :disabled="busy" @click="changeState(lessonPath(lesson), 'archive')">归档章节</button>
@@ -224,6 +243,8 @@ createApp({
         <button type="button" :disabled="busy" @click="editor = null">取消</button>
       </form>
 
+      <learner-panel v-if="user.role === 'STUDENT'" :course="course" :user="user" @open-course="openCourse" />
+      <operations-panel v-if="user.role === 'ADMIN'" :user="user" />
       <h2>修改密码</h2>
       <form @submit.prevent="changePassword">
         <p><label>原密码 <input v-model="currentPassword" type="password" autocomplete="current-password" required></label></p>

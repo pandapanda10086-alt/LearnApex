@@ -1,7 +1,7 @@
 name: Build and integration checks
 on: [push, pull_request, workflow_dispatch]
 jobs:
-  week-one:
+  integration:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -12,9 +12,10 @@ jobs:
       - name: Build and start isolated stack
         run: |
           cp deploy/.env.example deploy/.env
-          docker compose --env-file deploy/.env -f deploy/compose.yml up -d --build --wait --wait-timeout 180
+          docker compose --env-file deploy/.env -f deploy/compose.yml -f deploy/compose.ci.yml up -d --build --wait --wait-timeout 180
       - run: python deploy/smoke.py
         env:
+          SMOKE_EXTENDED: "1"
           DEMO_PASSWORD: replace-with-local-demo-password
       - if: failure()
-        run: docker compose --env-file deploy/.env -f deploy/compose.yml logs --tail=100
+        run: docker compose --env-file deploy/.env -f deploy/compose.yml -f deploy/compose.ci.yml logs --tail=100

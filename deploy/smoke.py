@@ -46,12 +46,15 @@ def main():
         except HTTPError as error:
             assert error.code == expected, (role, error.code, expected)
 
-    def check(session, path, expected, method="GET", data=None, csrf=True):
+    def check(session, path, expected, method="GET", data=None, csrf=True, raw=False, csv=False):
         cookie, user = session
         headers = {"Cookie": cookie, "Content-Type": "application/json"}
         if csrf:
             headers["X-CSRF-Token"] = user["csrfToken"]
         body = None if data is None else json.dumps(data).encode()
+        if csv:
+            headers["Content-Type"] = "text/csv"
+            body = data.encode()
         req = Request(BASE + "/api/v1" + path, body, headers, method=method)
         try:
             with urlopen(req, timeout=5) as response:
@@ -61,7 +64,7 @@ def main():
             status = error.code
             result = b''
         assert status == expected, (path, status, expected)
-        return json.loads(result) if result else None
+        return result if raw else json.loads(result) if result else None
 
     student = login("student")
     teacher = login("teacher")
@@ -167,6 +170,150 @@ def main():
     assert check(teacher, path, 200)["state"] == "ARCHIVED"
     check(teacher, path + "/publish", 409, "POST")
     print("Course lifecycle, resource visibility and learning progress passed")
+
+
+    plan_base = "/courses/1001/assessments"
+    for path, _, _ in pending[1:]:
+        check(reviewer, path + "/review", 204, "POST", {"approved": True, "note": "Automated test"})
+        check(teacher, path + "/publish", 204, "POST")
+    assert check(teacher, "/courses/1001/analytics", 200)["empty"]
+    check(teacher, "/courses/1002/analytics", 404)
+    assert check(student, "/recommendations", 200)["courses"]
+    failed = check(teacher, plan_base, 200, "POST", {"title": "Too many", "depth": 10, "durationSeconds": 60})
+    assert failed["state"] == "FAILED"
+    check(teacher, plan_base + "/" + failed["id"] + "/publish", 409, "POST")
+    ready = check(teacher, plan_base, 200, "POST", {"title": "Adaptive demo", "depth": 3, "durationSeconds": 60})
+    assert ready["state"] == "READY", ready
+    check(student, "/assessments/" + ready["id"] + "/attempts", 404, "POST")
+    check(teacher, plan_base + "/" + ready["id"] + "/publish", 204, "POST")
+    if os.environ.get("SMOKE_EXTENDED") == "1":
+        deadline_plan = check(teacher, plan_base, 200, "POST", {"title": "Timeout", "depth": 1, "durationSeconds": 60})
+        check(teacher, plan_base + "/" + deadline_plan["id"] + "/publish", 204, "POST")
+        deadline_path = "/assessments/" + deadline_plan["id"]
+        check(student, deadline_path + "/attempts", 200, "POST")
+        deadline = time.monotonic() + 61
+    ap = "/assessments/" + ready["id"]
+    current = check(student, ap + "/attempts", 200, "POST")
+    assert check(student, ap + "/attempt", 200) == current
+    assert "answer" not in current["question"]
+
+    first = current["question"]["id"]
+    published = next(item for item in check(teacher, bank, 200)["versions"] if item["id"] == first)
+    original = next(question for question in sample["questions"] if question["stem"] == published["stem"])
+    newer = check(teacher, bank + "/questions/" + published["question_id"] + "/versions", 201, "POST",
+                  {**original, "stem": "New live version",
+                   "combinations": [[points[code] for code in group] for group in original["combinations"]]})
+    new_path = bank + "/versions/" + newer["id"]
+    check(teacher, new_path + "/submit", 204, "POST")
+    check(reviewer, new_path + "/review", 204, "POST", {"approved": True, "note": "Automated test"})
+    check(teacher, new_path + "/publish", 204, "POST")
+    assert check(student, ap + "/attempt", 200)["question"]["id"] == first
+
+    from concurrent.futures import ThreadPoolExecutor
+    answer = {"eventId": "assessment-first", "versionId": first, "selection": published["answer"]}
+    with ThreadPoolExecutor(2) as executor:
+        results = list(executor.map(lambda _: check(student, ap + "/answers", 200, "POST", answer), range(2)))
+    assert results[0] == results[1] and results[0]["step"] == 2
+    different = [index for index in range(len(current["question"]["options"])) if [index] != answer["selection"]][0]
+    check(student, ap + "/answers", 409, "POST", {**answer, "selection": [different]})
+    current = results[0]
+    while current["state"] == "OPEN":
+        current = check(student, ap + "/answers", 200, "POST", {
+            "eventId": "assessment-" + str(current["step"]), "versionId": current["question"]["id"], "selection": [0],
+        })
+    assert current["state"] == "COMPLETED" and any(point["evidence"] == "OBSERVED" for point in current["report"])
+    assert check(teacher, "/courses/1001/analytics", 200)["completed"] == 1
+    print("Assessment artifact, frozen versions, concurrent answer replay and teacher analytics passed")
+
+    chat = check(student, "/chat/sessions", 200, "POST", {"courseId": "1001", "title": "Smoke"})
+    chat_path = "/chat/sessions/" + chat["id"]
+    assert check(student, chat_path, 200) == []
+    check(teacher, chat_path, 403)
+    check(student, chat_path, 204, "DELETE")
+    check(student, chat_path, 404)
+
+    if os.environ.get("SMOKE_EXTENDED") == "1":
+        assert "实测次数".encode() in check(teacher, "/courses/1001/analytics?csv=true", 200, raw=True)
+        check(student, "/courses/1001/analytics?csv=true", 403, raw=True)
+        revision = check(teacher, plan_base, 200, "POST", {"title": "Remediation", "depth": len(sample["questions"]), "durationSeconds": 60})
+        assert revision["state"] == "READY", revision
+        check(teacher, plan_base + "/" + revision["id"] + "/publish", 204, "POST")
+        retry = "/assessments/" + revision["id"]
+        attempt = check(student, retry + "/attempts", 200, "POST")
+        answers = {item["id"]: item["answer"] for item in check(teacher, bank, 200)["versions"]}
+        while attempt["state"] == "OPEN":
+            question = attempt["question"]
+            wrong = next(index for index in range(len(question["options"])) if [index] != answers[question["id"]])
+            attempt = check(student, retry + "/answers", 200, "POST",
+                            {"eventId": "wrong-" + str(attempt["step"]), "versionId": question["id"], "selection": [wrong]})
+        assert check(student, "/recommendations", 200)["weakPoints"]
+        a = check(admin, "/admin/recommendations/train", 200, "POST")
+        b = check(admin, "/admin/recommendations/train", 200, "POST")
+        assert a == b and a["state"] == "READY"
+        chat = check(student, "/chat/sessions", 200, "POST", {"courseId": "1001", "title": "Provider smoke"})
+        chat_path = "/chat/sessions/" + chat["id"]
+        stream = check(student, chat_path + "/messages", 200, "POST", {"text": "Explain sets"}, raw=True)
+        assert b"event: delta" in stream and b"event: done" in stream
+        assert check(student, chat_path, 200)[0]["status"] == "COMPLETE"
+        stopped = check(student, chat_path + "/messages", 200, "POST", {"text": "fixture-timeout"}, raw=True)
+        assert b"event: error" in stopped and b"event: done" not in stopped
+        assert check(student, chat_path, 200)[-1]["status"] == "FAILED"
+        for _ in range(8):
+            check(student, chat_path + "/messages", 200, "POST", {"text": "Explain again"}, raw=True)
+        check(student, chat_path + "/messages", 429, "POST", {"text": "Too many"}, raw=True)
+        real_lesson = check(teacher, "/courses/1001", 200)["lessons"][0]["id"]
+        header = "courseId,lessonId,title,url,source,license\n"
+        invalid = check(admin, "/admin/imports/preview", 200, "POST",
+                        header + f"1001,{real_lesson},Ref,https://invalid.example/read,Demo,CC BY\n", csv=True)
+        assert invalid["errors"][0]["line"] == 2
+        check(admin, "/admin/imports/" + invalid["id"] + "/commit", 409, "POST")
+        preview = check(admin, "/admin/imports/preview", 200, "POST",
+                        header + f"1001,{real_lesson},Ref,https://example.org/read,Demo,CC BY\n", csv=True)
+        cp = "/admin/imports/" + preview["id"] + "/commit"
+        committed = check(admin, cp, 200, "POST")
+        assert committed["imported"] == 1 and check(admin, cp, 200, "POST") == committed
+        assert any(row["id"] == preview["id"] and row["state"] == "COMMITTED"
+                   for row in check(admin, "/admin/imports", 200))
+        original_lesson = "/courses/1001/lessons/" + real_lesson
+        check(teacher, original_lesson + "/knowledge", 204, "PUT", {"points": [points["INTER"]]})
+        imported = next(resource for lesson in check(teacher, "/courses/1001", 200)["lessons"]
+                        for resource in lesson["resources"] if resource["url"] == "https://example.org/read")
+        check(teacher, original_lesson + "/resources/" + imported["id"] + "/publish", 204, "POST")
+        assert any(resource["id"] == imported["id"] and resource["matches"] > 0
+                   for resource in check(student, "/recommendations", 200)["resources"])
+        evidence_course = check(teacher, "/courses", 201, "POST", {"title": "Evidence fixture", "description": ""})["id"]
+        evidence_base = "/courses/" + evidence_course
+        lesson_id = check(teacher, evidence_base + "/lessons", 201, "POST", {"title": "Evidence", "description": ""})["id"]
+        check(teacher, evidence_base + "/lessons/" + lesson_id + "/publish", 204, "POST")
+        check(teacher, evidence_base + "/publish", 204, "POST")
+        evidence_bank = evidence_base + "/bank"
+        check(admin, evidence_bank + "/reviewers", 204, "PUT", {"username": "demo_reviewer"})
+        ids = [check(teacher, evidence_bank + "/points", 200, "POST", {
+            "code": code, "name": code, "description": "",
+        })["id"] for code in ("shared", "alternative1", "alternative2", "untested")]
+        for index, groups in enumerate(([[ids[0], ids[1]], [ids[0], ids[2]]], [[ids[1]], [ids[2]]], [[ids[3]]])):
+            fixture = {**payload, "stem": "Evidence " + str(index), "combinations": groups}
+            entry = check(teacher, evidence_bank + "/questions", 201, "POST", fixture)
+            path = evidence_bank + "/versions/" + entry["id"]
+            check(teacher, path + "/submit", 204, "POST")
+            check(reviewer, path + "/review", 204, "POST", {"approved": True, "note": "Evidence test"})
+            check(teacher, path + "/publish", 204, "POST")
+        evidence_plans = evidence_base + "/assessments"
+        plan = check(teacher, evidence_plans, 200, "POST", {"title": "Evidence", "depth": 1, "durationSeconds": 60})
+        assert plan["state"] == "READY", plan
+        check(teacher, evidence_plans + "/" + plan["id"] + "/publish", 204, "POST")
+        evidence_path = "/assessments/" + plan["id"]
+        active = check(student, evidence_path + "/attempts", 200, "POST")
+        assert active["question"]["stem"] == "Evidence 0"
+        report = check(student, evidence_path + "/answers", 200, "POST", {
+            "eventId": "evidence", "versionId": active["question"]["id"], "selection": payload["answer"],
+        })["report"]
+        assert {item["evidence"] for item in report} == {"OBSERVED", "INFERRED", "UNKNOWN"}
+
+        time.sleep(max(0, deadline - time.monotonic()))
+        expired = check(student, deadline_path + "/attempt", 200)
+        assert expired["state"] == "EXPIRED" and all(point["evidence"] == "UNKNOWN" for point in expired["report"])
+        print("Recommendation batch, SSE, rate limit, CSV line validation and import replay passed")
 
 
     disable_path = "/admin/users/" + student[1]["id"] + "/disable"

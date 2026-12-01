@@ -1,0 +1,19 @@
+CREATE TABLE chat_session (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY,user_id BIGINT NOT NULL,course_id BIGINT NULL,
+ title VARCHAR(120) NOT NULL,created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ INDEX(user_id,id),FOREIGN KEY(user_id) REFERENCES app_user(id),FOREIGN KEY(course_id) REFERENCES course(id)
+);
+CREATE TABLE chat_turn (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY,session_id BIGINT NOT NULL,question TEXT NOT NULL,
+ answer MEDIUMTEXT NOT NULL,status VARCHAR(16) NOT NULL,created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ INDEX(session_id,id),FOREIGN KEY(session_id) REFERENCES chat_session(id) ON DELETE CASCADE
+);
+CREATE TABLE resource_import (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY,operator_id BIGINT NOT NULL,
+ digest CHAR(64) NOT NULL,records LONGTEXT NOT NULL,errors LONGTEXT NOT NULL,
+ state VARCHAR(16) NOT NULL, imported_count INT NULL,
+ created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), committed_at DATETIME(3) NULL,
+ UNIQUE(operator_id,digest),FOREIGN KEY(operator_id) REFERENCES app_user(id)
+);
+ALTER TABLE resource ADD COLUMN source VARCHAR(120), ADD COLUMN license VARCHAR(128),
+ ADD COLUMN import_key CHAR(64), ADD UNIQUE KEY(lesson_id,import_key);

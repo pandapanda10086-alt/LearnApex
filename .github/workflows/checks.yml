@@ -12,7 +12,7 @@ jobs:
       - name: Build and start isolated stack
         run: |
           cp deploy/.env.example deploy/.env
-          docker compose --env-file deploy/.env -f deploy/compose.yml up -d --build
+          docker compose --env-file deploy/.env -f deploy/compose.yml up -d --build --wait --wait-timeout 180
       - run: python deploy/smoke.py
         env:
           DEMO_PASSWORD: replace-with-local-demo-password

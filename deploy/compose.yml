@@ -9,18 +9,25 @@ services:
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "mysql -u$$MYSQL_USER -p$$MYSQL_PASSWORD -e 'SELECT 1' $$MYSQL_DATABASE"]
+      test: ["CMD-SHELL", "mysql --protocol=TCP -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD -e 'SELECT 1' $$MYSQL_DATABASE"]
       interval: 5s
       timeout: 5s
       retries: 30
   redis:
     image: redis:7.4-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
   algorithm:
     build: ../algorithm
   backend:
     build: ../backend
     depends_on:
       mysql:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       algorithm:
         condition: service_started
@@ -37,5 +44,10 @@ services:
     depends_on: [backend]
     ports:
       - "127.0.0.1:5173:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/v1/status"]
+      interval: 3s
+      timeout: 4s
+      retries: 40
 volumes:
   mysql-data:

@@ -56,9 +56,12 @@ def main():
         try:
             with urlopen(req, timeout=5) as response:
                 status = response.status
+                result = response.read()
         except HTTPError as error:
             status = error.code
+            result = b''
         assert status == expected, (path, status, expected)
+        return json.loads(result) if result else None
 
     student = login("student")
     teacher = login("teacher")
@@ -69,6 +72,51 @@ def main():
     check(teacher, "/courses/1001", 200)
     check(teacher, "/courses/1002", 404)
     check(admin, "/courses/1002", 200)
+    title = "W03 course demonstration"
+    draft = check(teacher, "/courses", 201, "POST", {"title": title, "description": "Intro"})
+    path = "/courses/" + draft["id"]
+    check(student, path, 404)
+    check(student, path, 403, "PUT", {"title": title, "description": "Denied"})
+    check(teacher, "/courses/1002/archive", 404, "POST")
+    check(teacher, path + "/publish", 422, "POST")
+    check(teacher, path, 204, "PUT", {"title": title, "description": "Updated"})
+    lesson = check(teacher, path + "/lessons", 201, "POST", {"title": "Lesson", "description": "Draft"})
+    lesson_path = path + "/lessons/" + lesson["id"]
+    check(teacher, lesson_path, 204, "PUT", {"title": "Lesson", "description": "Lesson body"})
+    resource = check(teacher, lesson_path + "/resources", 201, "POST",
+                     {"title": "Reference", "url": "https://example.org/reading"})
+    resource_path = lesson_path + "/resources/" + resource["id"]
+    check(teacher, resource_path, 204, "PUT", {"title": "Reading", "url": "https://example.org/updated"})
+    check(teacher, lesson_path + "/publish", 204, "POST")
+    check(teacher, path + "/publish", 204, "POST")
+    assert [course["id"] for course in check(student, "/courses?q=W03", 200)] == [draft["id"]]
+    assert check(student, path, 200)["lessons"][0]["resources"] == []
+    check(teacher, resource_path + "/publish", 204, "POST")
+    assert check(student, path, 200)["lessons"][0]["resources"][0]["title"] == "Reading"
+
+    saved = {"eventId": "w03-progress-1", "lessonId": lesson["id"], "progress": 65}
+    assert check(student, "/learning/events", 200, "POST", saved)["progress"] == 65
+    assert check(student, "/learning/events", 200, "POST", saved)["progress"] == 65
+    check(student, "/learning/events", 409, "POST", {**saved, "progress": 99})
+    assert check(student, "/learning/events", 200, "POST",
+                 {**saved, "eventId": "w03-progress-2", "progress": 12})["progress"] == 65
+    check(student, "/learning/events", 422, "POST", {**saved, "progress": 101})
+    restored = check(login("student"), path, 200)
+    assert restored["resumeLessonId"] == lesson["id"] and restored["lessons"][0]["progress"] == 65
+
+    check(teacher, resource_path + "/archive", 204, "POST")
+    assert check(student, path, 200)["lessons"][0]["resources"] == []
+    check(teacher, lesson_path + "/archive", 204, "POST")
+    assert check(student, path, 200)["resumeLessonId"] is None
+    check(student, "/learning/events", 404, "POST", {**saved, "eventId": "w03-after-archive"})
+    check(teacher, path + "/archive", 204, "POST")
+    assert check(student, "/courses?q=W03", 200) == []
+    check(student, path, 404)
+    assert check(teacher, path, 200)["state"] == "ARCHIVED"
+    check(teacher, path + "/publish", 409, "POST")
+    print("Course lifecycle, resource visibility and learning progress passed")
+
+
     disable_path = "/admin/users/" + student[1]["id"] + "/disable"
     check(teacher, disable_path, 403, "PUT")
     check(admin, disable_path, 403, "PUT", csrf=False)

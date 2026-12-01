@@ -115,22 +115,6 @@ class IdentityController {
         return ResponseEntity.noContent().build();
     }
 
-    @GetMapping("/courses/{id}")
-    ResponseEntity<Map<String, Object>> course(@PathVariable long id,
-            @CookieValue(name = COOKIE, required = false) String token) {
-        Account actor = requireSession(token).account();
-        var courses = database.queryForList("""
-            SELECT c.id,c.title,c.description,c.state FROM course c WHERE c.id=? AND (
-                ?='ADMIN' OR (?='STUDENT' AND c.state='PUBLISHED')
-                OR (?='TEACHER' AND EXISTS(SELECT 1 FROM course_member m
-                     WHERE m.course_id=c.id AND m.user_id=? AND m.active)))
-            """, id, actor.role(), actor.role(), actor.role(), actor.id());
-        if (courses.isEmpty()) throw error(HttpStatus.NOT_FOUND);
-        var course = courses.get(0);
-        course.put("id", Long.toString(id));
-        return ResponseEntity.ok().header("Cache-Control", "no-store").body(course);
-    }
-
     @ExceptionHandler(RedisConnectionFailureException.class)
     ResponseEntity<Map<String, String>> redisUnavailable() {
         return ResponseEntity.status(503).body(Map.of("code", "SESSION_STORE_UNAVAILABLE"));
@@ -146,7 +130,7 @@ class IdentityController {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
-    private Session requireSession(String token) {
+    Session requireSession(String token) {
         if (!validToken(token)) throw error(HttpStatus.UNAUTHORIZED);
         String value = redis.opsForValue().get(key(token));
         if (value == null) throw error(HttpStatus.UNAUTHORIZED);
@@ -158,7 +142,7 @@ class IdentityController {
         return new Session(account, fields[2]);
     }
 
-    private Session requireWrite(String token, String csrf) {
+    Session requireWrite(String token, String csrf) {
         Session session = requireSession(token);
         if (!validToken(csrf) || !MessageDigest.isEqual(session.csrf().getBytes(StandardCharsets.US_ASCII),
                 csrf.getBytes(StandardCharsets.US_ASCII))) throw error(HttpStatus.FORBIDDEN);

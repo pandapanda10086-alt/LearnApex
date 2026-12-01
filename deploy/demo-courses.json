@@ -1,0 +1,487 @@
+[
+  {
+    "title": "Python 数据处理入门",
+    "description": "从成绩单示例入手，练习列表、字典、集合和数据清洗，最终按课程汇总有效成绩。适合已掌握变量和基本表达式的学习者。",
+    "points": [
+      [
+        "LIST",
+        "列表与切片"
+      ],
+      [
+        "FLOW",
+        "循环与筛选"
+      ],
+      [
+        "DICT",
+        "字典与计数"
+      ],
+      [
+        "SET",
+        "集合与去重"
+      ],
+      [
+        "CLEAN",
+        "清洗与汇总"
+      ],
+      [
+        "SORT",
+        "排序与并列规则"
+      ]
+    ],
+    "lessons": [
+      {
+        "title": "列表、切片与筛选",
+        "points": [
+          "LIST",
+          "FLOW"
+        ],
+        "url": "https://docs.python.org/zh-cn/3/tutorial/datastructures.html#more-on-lists",
+        "description": "目标：从原始成绩中筛出有效分数并截取所需范围。\n列表按位置存储元素。索引从 0 开始，切片 a[start:stop] 含 start、排除 stop。列表推导式把遍历、条件和转换组合起来。\n示例：scores = [58, 91, 73, 100, -1]\nvalid = [s for s in scores if 0 <= s <= 100]  # [58, 91, 73, 100]\npassing = [s for s in valid if s >= 60]  # [91, 73, 100]\n练习：用 valid[1:3] 得到 [91, 73]，再用普通 for 循环改写筛选表达式。"
+      },
+      {
+        "title": "用字典分组并用集合去重",
+        "points": [
+          "DICT",
+          "SET"
+        ],
+        "url": "https://docs.python.org/zh-cn/3/tutorial/datastructures.html#dictionaries",
+        "description": "目标：按班级计数，同时避免同一学号重复参与统计。\n字典通过键访问值，集合记录已处理的唯一学号。计数可写作 counts[group] = counts.get(group, 0) + 1。\n示例：记录 [(101, 'A'), (102, 'B'), (101, 'A')]，遍历时先用 seen 判断学号，首次出现时更新计数。结果为 {'A': 1, 'B': 1}。\n练习：改成同时统计班级与学号的组合，想一想同一学号跨班出现时两种规则有何区别。"
+      },
+      {
+        "title": "清洗成绩并输出排序结果",
+        "points": [
+          "CLEAN",
+          "SORT",
+          "FLOW"
+        ],
+        "url": "https://docs.python.org/zh-cn/3/tutorial/controlflow.html#for-statements",
+        "description": "目标：按明确规则处理缺失、越界和并列数据。\n原始分数可能是字符串或空值。先识别空值，再尝试转换，保留 0 到 100 的分数。缺失分数与真实 0 分有不同含义。统计均分前检查分母是否为零。\n示例：results = [('B', 80), ('A', 80), ('C', 93)]\nsorted(results, key=lambda row: (-row[1], row[0])) 得到 [('C', 93), ('A', 80), ('B', 80)]。\n练习：输入 ['90', '', '102', '0']，输出有效分数 [90, 0] 及均分 45，同时记录两条无效原因。"
+      }
+    ],
+    "questions": [
+      {
+        "type": "SINGLE",
+        "difficulty": 1,
+        "stem": "[10, 20, 30, 40][1:3] 的结果是什么？",
+        "options": [
+          "[10, 20]",
+          "[20, 30]",
+          "[20, 30, 40]"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "起点 1 包含在切片中，终点 3 排除。",
+        "combinations": [
+          [
+            "LIST"
+          ]
+        ]
+      },
+      {
+        "type": "JUDGMENT",
+        "difficulty": 1,
+        "stem": "列表推导式的 if 条件可以排除负分。",
+        "options": [
+          "正确",
+          "错误"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "条件为假的元素不会进入结果列表。",
+        "combinations": [
+          [
+            "FLOW"
+          ]
+        ]
+      },
+      {
+        "type": "MULTIPLE",
+        "difficulty": 2,
+        "stem": "对 scores=[-1,0,60,101] 使用 0 <= s <= 100 筛选，哪些值保留？",
+        "options": [
+          "-1",
+          "0",
+          "60",
+          "101"
+        ],
+        "answer": [
+          1,
+          2
+        ],
+        "explanation": "0 和 60 均在闭区间内。",
+        "combinations": [
+          [
+            "LIST",
+            "FLOW"
+          ]
+        ]
+      },
+      {
+        "type": "SINGLE",
+        "difficulty": 1,
+        "stem": "counts={} 时，counts.get('A', 0) 返回什么？",
+        "options": [
+          "0",
+          "None",
+          "KeyError"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "键不存在时返回指定默认值 0。",
+        "combinations": [
+          [
+            "DICT"
+          ]
+        ]
+      },
+      {
+        "type": "JUDGMENT",
+        "difficulty": 1,
+        "stem": "集合可以保存两个相同的整数 7 作为不同元素。",
+        "options": [
+          "正确",
+          "错误"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "相同元素在集合中只会出现一次。",
+        "combinations": [
+          [
+            "SET"
+          ]
+        ]
+      },
+      {
+        "type": "MULTIPLE",
+        "difficulty": 3,
+        "stem": "按学号去重后统计每班人数，哪些步骤符合规则？",
+        "options": [
+          "用集合判断学号是否已处理",
+          "用字典记录班级人数",
+          "每遇到重复学号也加一",
+          "把班级计数初始化为可累加的 0"
+        ],
+        "answer": [
+          0,
+          1,
+          3
+        ],
+        "explanation": "集合负责去重，字典负责计数，计数从零开始。",
+        "combinations": [
+          [
+            "DICT",
+            "SET",
+            "FLOW"
+          ]
+        ]
+      },
+      {
+        "type": "SINGLE",
+        "difficulty": 2,
+        "stem": "有效分数为 [90,0]，另有一个缺失分数，排除缺失后均分是多少？",
+        "options": [
+          "30",
+          "45",
+          "90"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "真实零分进入统计，缺失值不进入分母。",
+        "combinations": [
+          [
+            "CLEAN"
+          ]
+        ]
+      },
+      {
+        "type": "JUDGMENT",
+        "difficulty": 2,
+        "stem": "按分数降序、姓名升序时，可以用 (-分数, 姓名) 作为升序排序键。",
+        "options": [
+          "正确",
+          "错误"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "取负数把分数降序转成排序键的升序。",
+        "combinations": [
+          [
+            "SORT"
+          ]
+        ]
+      },
+      {
+        "type": "SINGLE",
+        "difficulty": 4,
+        "stem": "要稳定得到按班级均分降序的报告，哪种步骤顺序正确？",
+        "options": [
+          "排序后清洗，再把空值当作 0",
+          "先清洗有效记录，按班计算均分，再排序",
+          "先统计总记录数，再忽略所有零分"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "清洗先确定有效样本，随后才能计算均分并排序。",
+        "combinations": [
+          [
+            "CLEAN",
+            "DICT",
+            "SORT"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "title": "MySQL 查询与教学数据统计",
+    "description": "以课程、学习记录和测评结果为例，学习 SELECT 筛选、聚合分组和连接查询，完成可复核的教学统计。",
+    "points": [
+      [
+        "FILTER",
+        "行筛选与 NULL"
+      ],
+      [
+        "ORDER",
+        "排序与分页"
+      ],
+      [
+        "AGG",
+        "聚合函数"
+      ],
+      [
+        "GROUP",
+        "分组与 HAVING"
+      ],
+      [
+        "JOIN",
+        "连接与保留行"
+      ],
+      [
+        "CARD",
+        "连接基数与统计口径"
+      ]
+    ],
+    "lessons": [
+      {
+        "title": "筛选、排序与分页",
+        "points": [
+          "FILTER",
+          "ORDER"
+        ],
+        "url": "https://dev.mysql.com/doc/refman/8.4/en/select.html",
+        "description": "目标：查询指定课程的有效成绩，并定义可重复的排序顺序。\n读取 attempts(id, course_id, score) 时，用 WHERE course_id = 7 AND score IS NOT NULL 限定样本。未评分使用 NULL，与得 0 分是不同状态。\n示例：SELECT id, score FROM attempts WHERE course_id = 7 AND score IS NOT NULL ORDER BY score DESC, id ASC LIMIT 10;\n练习：保留至少 60 分的记录。若结果存在并列，保留 id 作为排序的第二关键字。"
+      },
+      {
+        "title": "聚合函数、分组与组筛选",
+        "points": [
+          "AGG",
+          "GROUP"
+        ],
+        "url": "https://dev.mysql.com/doc/refman/8.4/en/group-by-handling.html",
+        "description": "目标：按课程计算已评分次数与均分。\nCOUNT(*) 统计输入行，COUNT(score) 只统计 score 非 NULL 的行，AVG(score) 忽略 NULL。WHERE 在聚合前筛行，HAVING 对分组结果设置条件。\n示例：SELECT course_id, COUNT(score) AS n, AVG(score) AS avg_score FROM attempts GROUP BY course_id HAVING COUNT(score) >= 2;\n练习：对同一课程的 80、NULL、100，分别算总记录数、已评分数和平均分，结果为 3、2、90。"
+      },
+      {
+        "title": "连接课程与学习记录",
+        "points": [
+          "JOIN",
+          "CARD",
+          "AGG"
+        ],
+        "url": "https://dev.mysql.com/doc/refman/8.4/en/join.html",
+        "description": "目标：统计每门课程的学习人数，保留没有学习记录的课程。\n使用 courses c LEFT JOIN progress p ON p.course_id = c.id。未匹配时右表列为 NULL；COUNT(p.id) 得到 0。若一个学生有多条学习记录，人数使用 COUNT(DISTINCT p.user_id)。\n示例：SELECT c.id, COUNT(DISTINCT p.user_id) AS learners FROM courses c LEFT JOIN progress p ON p.course_id = c.id GROUP BY c.id;\n练习：只统计活动记录时，把 p.active = 1 放入 ON 条件，观察零记录课程是否仍出现在结果里。"
+      }
+    ],
+    "questions": [
+      {
+        "type": "SINGLE",
+        "difficulty": 1,
+        "stem": "查询尚未评分的记录，使用哪个条件？",
+        "options": [
+          "score = NULL",
+          "score IS NULL",
+          "score = 0"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "NULL 需要用 IS NULL 判断。",
+        "combinations": [
+          [
+            "FILTER"
+          ]
+        ]
+      },
+      {
+        "type": "JUDGMENT",
+        "difficulty": 1,
+        "stem": "ORDER BY score DESC, id ASC 会把高分排在前面，并在同分时按 id 升序。",
+        "options": [
+          "正确",
+          "错误"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "排序关键字从左到右依次生效。",
+        "combinations": [
+          [
+            "ORDER"
+          ]
+        ]
+      },
+      {
+        "type": "MULTIPLE",
+        "difficulty": 2,
+        "stem": "要取课程 7 中前 10 条已评分记录，哪些子句符合要求？",
+        "options": [
+          "WHERE course_id = 7 AND score IS NOT NULL",
+          "LIMIT 10",
+          "WHERE score = NULL",
+          "用 id 作为同分排序的附加关键字"
+        ],
+        "answer": [
+          0,
+          1,
+          3
+        ],
+        "explanation": "筛选需限定课程并排除 NULL，再通过排序和 LIMIT 取前十。",
+        "combinations": [
+          [
+            "FILTER",
+            "ORDER"
+          ]
+        ]
+      },
+      {
+        "type": "SINGLE",
+        "difficulty": 2,
+        "stem": "score 列为 80、NULL、100 时，COUNT(score) 等于多少？",
+        "options": [
+          "1",
+          "2",
+          "3"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "COUNT(score) 只统计非空值。",
+        "combinations": [
+          [
+            "AGG"
+          ]
+        ]
+      },
+      {
+        "type": "JUDGMENT",
+        "difficulty": 2,
+        "stem": "筛选 COUNT(score) >= 2 的分组可以使用 HAVING。",
+        "options": [
+          "正确",
+          "错误"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "HAVING 在分组聚合后对组设置条件。",
+        "combinations": [
+          [
+            "GROUP",
+            "AGG"
+          ]
+        ]
+      },
+      {
+        "type": "MULTIPLE",
+        "difficulty": 3,
+        "stem": "对一门课的三条记录 80、NULL、100，下列哪些结果成立？",
+        "options": [
+          "COUNT(*) = 3",
+          "COUNT(score) = 2",
+          "AVG(score) = 90",
+          "AVG(score) = 60"
+        ],
+        "answer": [
+          0,
+          1,
+          2
+        ],
+        "explanation": "AVG 忽略 NULL，均分为 (80+100)/2。",
+        "combinations": [
+          [
+            "AGG",
+            "GROUP"
+          ]
+        ]
+      },
+      {
+        "type": "SINGLE",
+        "difficulty": 2,
+        "stem": "统计每门课程时要保留零记录课程，应以 courses 为左表使用哪种连接？",
+        "options": [
+          "INNER JOIN",
+          "LEFT JOIN",
+          "CROSS JOIN"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "左连接会保留所有左表课程。",
+        "combinations": [
+          [
+            "JOIN"
+          ]
+        ]
+      },
+      {
+        "type": "JUDGMENT",
+        "difficulty": 3,
+        "stem": "一个学生有三条进度记录时，COUNT(DISTINCT p.user_id) 会把该学生计为三人。",
+        "options": [
+          "正确",
+          "错误"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "DISTINCT 会按学生 ID 去重。",
+        "combinations": [
+          [
+            "CARD",
+            "AGG"
+          ]
+        ]
+      },
+      {
+        "type": "MULTIPLE",
+        "difficulty": 4,
+        "stem": "要按课程统计有效学习人数且保留零记录课程，哪些做法合适？",
+        "options": [
+          "使用课程表左连接进度表",
+          "在 ON 中限定进度记录有效",
+          "使用 COUNT(DISTINCT p.user_id)",
+          "用 COUNT(*) 直接作为人数"
+        ],
+        "answer": [
+          0,
+          1,
+          2
+        ],
+        "explanation": "条件写在 ON 中保留未匹配课程；人数按学生去重，COUNT(*) 还会统计未匹配行。",
+        "combinations": [
+          [
+            "JOIN",
+            "CARD",
+            "AGG"
+          ]
+        ]
+      }
+    ]
+  }
+]

@@ -1,0 +1,18 @@
+{
+  "courseId": "1001",
+  "courseTitle": "集合与关系",
+  "points": [
+    {"code":"SET","name":"集合表示","description":"列举法和元素归属"},
+    {"code":"SUB","name":"子集","description":"集合之间的包含关系"},
+    {"code":"INTER","name":"交集","description":"两个集合的公共元素"},
+    {"code":"UNION","name":"并集","description":"至少属于一个集合的元素"}
+  ],
+  "questions": [
+    {"type":"SINGLE","stem":"设 A={1,2}，B={2,3}，A∩B 等于什么？","options":["{1}","{2}","{1,2,3}"],"answer":[1],"explanation":"2 是两个集合唯一的公共元素。","difficulty":1,"combinations":[["SET","INTER"]]},
+    {"type":"MULTIPLE","stem":"设 A={1,2}，B={2,3}。下列哪些陈述正确？","options":["{2} 是 A 的子集","A∩B={2}","A∪B={2}","3 属于 A"],"answer":[0,1],"explanation":"A 包含 2，公共元素只有 2，并集为 {1,2,3}，3 不属于 A。","difficulty":2,"combinations":[["SET","SUB","INTER","UNION"]]},
+    {"type":"JUDGMENT","stem":"对任意集合 A、B，A∩B 都是 A 的子集。","options":["正确","错误"],"answer":[0],"explanation":"交集中的每个元素按定义均属于 A。","difficulty":2,"combinations":[["SUB","INTER"]]},
+    {"type":"SINGLE","stem":"已知 A={1,2}，以下哪一个集合是 A 的子集？","options":["{2}","{3}","{1,3}"],"answer":[0],"explanation":"{2} 的唯一元素属于 A，其余集合均含 3。","difficulty":1,"combinations":[["SET","SUB"]]},
+    {"type":"JUDGMENT","stem":"对任意集合 A、B，只要 A∩B=A，就有 A⊆B。","options":["正确","错误"],"answer":[0],"explanation":"任取 A 中的元素，由交集等式可知它也属于 B。","difficulty":3,"combinations":[["SUB","INTER"]]},
+    {"type":"SINGLE","stem":"设 A∩B=A，以下哪项必然成立？","options":["A∪B=B","A∪B=A 且 A≠B","A∩B 为空集"],"answer":[0],"explanation":"A∩B=A 表明 A⊆B，因此 A∪B=B。也可分情况判断任何属于 A 或 B 的元素均属于 B。","difficulty":3,"combinations":[["SUB","INTER","UNION"]]}
+  ]
+}

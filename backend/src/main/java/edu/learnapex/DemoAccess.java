@@ -38,6 +38,8 @@ class DemoAccess {
                         VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE id=id
                         """, "demo_" + role.toLowerCase(java.util.Locale.ROOT), passwords.encode(password), role, role);
                 }
+                database.update("INSERT INTO app_user(username,password_hash,nickname,role) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE id=id",
+                    "demo_reviewer", passwords.encode(password), "REVIEWER", "TEACHER");
                 database.update("""
                     INSERT INTO course (id,title,description,state,published_at)
                     VALUES (1001,'集合与关系','LearnApex 演示课程','PUBLISHED',UTC_TIMESTAMP(3)),
@@ -51,7 +53,7 @@ class DemoAccess {
                     """);
                 database.update("""
                     INSERT INTO course_member (course_id,user_id)
-                    SELECT 1001,id FROM app_user WHERE username IN ('demo_student','demo_teacher')
+                    SELECT 1001,id FROM app_user WHERE username IN ('demo_student','demo_teacher','demo_reviewer')
                     ON DUPLICATE KEY UPDATE active=active
                     """);
             });

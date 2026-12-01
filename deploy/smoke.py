@@ -72,6 +72,58 @@ def main():
     check(teacher, "/courses/1001", 200)
     check(teacher, "/courses/1002", 404)
     check(admin, "/courses/1002", 200)
+    from pathlib import Path
+    import sys
+    sample = json.loads((Path(__file__).resolve().parents[1] / "algorithm/fixtures/teacher-review.json")
+                        .read_text(encoding="utf-8"))
+    bank = "/courses/" + sample["courseId"] + "/bank"
+    if "--prepare-bank" not in sys.argv:
+        check(student, bank, 403)
+        check(teacher, bank + "/reviewers", 403, "PUT", {"username": "demo_reviewer"})
+        check(admin, bank + "/reviewers", 204, "PUT", {"username": "demo_reviewer"})
+        check(login("reviewer"), "/courses/1002/bank", 404)
+
+    existing = check(teacher, bank, 200)
+    points = {point["code"]: point["id"] for point in existing["points"]}
+    for point in sample["points"]:
+        if point["code"] not in points:
+            points[point["code"]] = check(teacher, bank + "/points", 200, "POST", point)["id"]
+    pending = []
+    for question in sample["questions"]:
+        if any(version["stem"] == question["stem"] for version in existing["versions"]):
+            continue
+        payload = {**question, "combinations": [[points[code] for code in group]
+                                                for group in question["combinations"]]}
+        version = check(teacher, bank + "/questions", 201, "POST", payload)
+        path = bank + "/versions/" + version["id"]
+        check(teacher, path + "/submit", 204, "POST")
+        pending.append((path, version, payload))
+    if "--prepare-bank" in sys.argv:
+        print(f"Submitted {len(pending)} questions for manual teacher review")
+        return
+
+    reviewer = login("reviewer")
+    path, version, payload = pending[0]
+    check(teacher, path + "/review", 403, "POST", {"approved": True, "note": "Self review forbidden"})
+    check(teacher, path + "/publish", 409, "POST")
+    check(reviewer, path + "/review", 204, "POST", {"approved": True, "note": "Automated test"})
+    check(teacher, path + "/publish", 204, "POST")
+    check(teacher, bank + "/questions", 422, "POST", {**payload, "combinations": [[]]})
+    check(teacher, bank + "/questions", 422, "POST", {**payload, "combinations": [["99999999"]]})
+    check(teacher, bank + "/questions", 422, "POST", {**payload, "answer": [99]})
+    check(teacher, bank + "/questions", 422, "POST", {**payload, "difficulty": 6})
+    next_version = check(teacher, bank + "/questions/" + version["questionId"] + "/versions", 201,
+                         "POST", {**payload, "stem": "Improved question"})
+    next_path = bank + "/versions/" + next_version["id"]
+    check(teacher, next_path + "/submit", 204, "POST")
+    check(reviewer, next_path + "/review", 204, "POST", {"approved": False, "note": "Clarify stem"})
+    check(teacher, next_path + "/publish", 409, "POST")
+    versions = check(teacher, bank, 200)["versions"]
+    assert any(item["id"] == version["id"] and item["active"] for item in versions)
+    assert any(item["id"] == next_version["id"] and item["state"] == "REJECTED" for item in versions)
+    print("Question types, knowledge tags, versioning and review passed")
+
+
     title = "W03 course demonstration"
     draft = check(teacher, "/courses", 201, "POST", {"title": title, "description": "Intro"})
     path = "/courses/" + draft["id"]

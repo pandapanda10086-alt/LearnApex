@@ -1,6 +1,9 @@
 import { createApp } from 'vue/dist/vue.esm-bundler.js'
 
+import { bankPanel } from './bank.js'
+
 createApp({
+  components: { bankPanel },
   data: () => ({
     user: null, username: '', password: '', currentPassword: '', newPassword: '',
     query: '', page: 1, courses: [], course: null, activeLesson: null, progress: 0, pending: null, editor: null, targetId: '', message: '', busy: false,
@@ -179,6 +182,7 @@ createApp({
         </template>
         <button v-if="user.role === 'STUDENT' && course.resumeLessonId" :disabled="busy"
           @click="activeLesson = course.resumeLessonId; syncProgress()">继续学习</button>
+        <bank-panel v-if="user.role !== 'STUDENT'" :key="course.id" :course="course" :user="user" />
         <h3>章节</h3>
         <p v-if="!course.lessons.length">暂无章节。</p>
         <section v-for="lesson in course.lessons" :key="lesson.id">

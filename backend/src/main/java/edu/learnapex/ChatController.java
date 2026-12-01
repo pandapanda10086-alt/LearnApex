@@ -104,10 +104,16 @@ class ChatController {
                 messages.add(Map.of("role","assistant","content",turn.get("answer").toString()));
             }
             messages.add(Map.of("role","user","content",input.text()));
-            var request=HttpRequest.newBuilder(URI.create(modelUrl)).timeout(Duration.ofSeconds(timeout))
+            URI endpoint=URI.create(modelUrl);
+            Map<String,Object> payload=new LinkedHashMap<>(Map.of(
+                "model",modelName,"stream",true,"messages",messages));
+            if("api.deepseek.com".equalsIgnoreCase(endpoint.getHost())) {
+                payload.put("thinking",Map.of("type","disabled"));
+                payload.put("max_tokens",2048);
+            }
+            var request=HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(timeout))
                 .header("Authorization","Bearer "+modelKey).header("Content-Type","application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(
-                    Map.of("model",modelName,"stream",true,"messages",messages)))).build();
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build();
             long turn=insert("INSERT INTO chat_turn(session_id,question,answer,status) VALUES (?,?,'','PENDING')",id,input.text());
             return ResponseEntity.ok().contentType(MediaType.TEXT_EVENT_STREAM).cacheControl(CacheControl.noStore())
                 .header("X-Accel-Buffering","no").body(out->stream(request,turn,guard,owner,out));

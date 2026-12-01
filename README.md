@@ -53,3 +53,5 @@ python -m unittest discover -s algorithm -v
 - 教师可以给章节关联知识点编号。学生完成测评后，推荐优先展示与薄弱点匹配的已发布章节资源，同课程的已发布资源可作为补充。热门回退按近七日参与人数排序。设置至少 24 字符的稳定 RECOMMENDATION_SALT 后，管理员可手动训练，系统也会每天北京时间 02:00 训练。匿名键使用 HMAC，成功批次保存快照和摘要，训练失败保留上次成功批次。
 - 启用真实答疑和 CSV 预检时，在 deploy/.env 设置 MODEL_CHAT_URL、MODEL_API_KEY、MODEL_NAME、IMPORT_ALLOWED_HOSTS 和 RECOMMENDATION_SALT。MODEL_CHAT_URL 是供应商兼容 Chat Completions 的完整 HTTPS 地址。IMPORT_ALLOWED_HOSTS 为允许使用的 HTTPS 主机名，逗号分隔。使用 -f deploy/compose.yml -f deploy/compose.features.yml 启动。导入表头为 courseId,lessonId,title,url,source,license，采用 UTF-8，每行一条记录，字段内逗号用双引号包裹。成功提交后教师可审阅并发布导入的草稿资源。
 - CI 使用 deploy/compose.ci.yml 中的本地流式模型替身。测试覆盖流式返回、历史恢复、超时、限流和删除。真实第三方模型需要由部署方配置供应商参数后联测。
+
+DeepSeek 使用 OpenAI 兼容接口。环境模板已预填完整地址和模型 ID deepseek-flash，密钥留空。在本地 deploy/.env 配置密钥后使用上述功能覆盖配置启动。学习答疑请求采用非思考模式，并限制单次生成长度。

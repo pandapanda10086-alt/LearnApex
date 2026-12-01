@@ -1,0 +1,7 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/learnapex}
+    username: ${DB_USER:learnapex}
+    password: ${DB_PASSWORD:}
+learnapex:
+  algorithm-url: ${INTERNAL_ALGO_URL:http://localhost:8000}

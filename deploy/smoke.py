@@ -149,6 +149,26 @@ def main():
     check(teacher, resource_path, 204, "PUT", {"title": "Reading", "url": "https://example.org/updated"})
     check(teacher, lesson_path + "/publish", 204, "POST")
     check(teacher, path + "/publish", 204, "POST")
+    pdf = b"%PDF-1.4\n% LearnApex upload fixture\n%%EOF\n"
+    boundary = "learnapex-smoke-boundary"
+    multipart = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nLecture PDF\r\n"
+                 f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"lesson.pdf\"\r\n"
+                 "Content-Type: application/pdf\r\n\r\n").encode() + pdf + f"\r\n--{boundary}--\r\n".encode()
+    cookie, actor = teacher
+    request_file = Request(BASE + "/api/v1" + lesson_path + "/files", multipart, {
+        "Content-Type": "multipart/form-data; boundary=" + boundary,
+        "Cookie": cookie, "X-CSRF-Token": actor["csrfToken"],
+    })
+    with urlopen(request_file, timeout=5) as response:
+        assert response.status == 201
+        file_id = json.load(response)["id"]
+    file_path = "/resources/" + file_id + "/file"
+    check(student, file_path, 404, raw=True)
+    upload_path = lesson_path + "/resources/" + file_id
+    check(teacher, upload_path + "/publish", 204, "POST")
+    assert check(student, file_path, 200, raw=True) == pdf
+    check(teacher, upload_path + "/archive", 204, "POST")
+    check(student, file_path, 404, raw=True)
     assert [course["id"] for course in check(student, "/courses?q=W03", 200)] == [draft["id"]]
     assert check(student, path, 200)["lessons"][0]["resources"] == []
     check(teacher, resource_path + "/publish", 204, "POST")
@@ -177,13 +197,25 @@ def main():
     print("Course lifecycle, resource visibility and learning progress passed")
 
 
+    cohort = check(admin, "/courses/1001/classes", 200, "POST", {"name": "W14 fixture", "teacher": "demo_teacher"})
+    cohort_path = "/classes/" + cohort["id"]
+    check(admin, cohort_path + "/students", 204, "PUT", {"username": "demo_student"})
+    initial = check(teacher, cohort_path + "/analytics", 200)
+    assert initial["students"][0]["alerts"] == ["RECENTLY_INACTIVE", "INSUFFICIENT_EVIDENCE"]
+    check(reviewer, cohort_path + "/analytics", 404)
     plan_base = "/courses/1001/assessments"
     for path, _, _ in pending[1:]:
         check(reviewer, path + "/review", 204, "POST", {"approved": True, "note": "Automated test"})
         check(teacher, path + "/publish", 204, "POST")
     assert check(teacher, "/courses/1001/analytics", 200)["empty"]
     check(teacher, "/courses/1002/analytics", 404)
-    assert check(student, "/recommendations", 200)["courses"]
+    recommended = check(student, "/recommendations", 200)["courses"]
+    assert recommended
+    exposure = "/recommendations/exposures/" + recommended[0]["exposureId"]
+    check(student, exposure, 204, "PUT", {"action": "SHOWN"})
+    check(student, exposure, 204, "PUT", {"action": "CLICKED"})
+    check(student, exposure, 204, "PUT", {"action": "CLICKED"})
+    check(teacher, exposure, 403, "PUT", {"action": "CLICKED"})
     failed = check(teacher, plan_base, 200, "POST", {"title": "Too many", "depth": 10, "durationSeconds": 60})
     assert failed["state"] == "FAILED"
     check(teacher, plan_base + "/" + failed["id"] + "/publish", 409, "POST")
@@ -240,13 +272,49 @@ def main():
     current = next(result for status, result in competing_results if status == 200)
     assert current["step"] == 3
     while current["state"] == "OPEN":
+        frozen = next(item for item in check(teacher, bank, 200)["versions"] if item["id"] == current["question"]["id"])
+        wrong = next(i for i in range(len(current["question"]["options"])) if [i] != frozen["answer"])
         current = check(student, ap + "/answers", 200, "POST", {
-            "eventId": "assessment-" + str(current["step"]), "versionId": current["question"]["id"], "selection": [0],
+            "eventId": "assessment-" + str(current["step"]), "versionId": current["question"]["id"], "selection": [wrong],
         })
     assert current["state"] == "COMPLETED" and any(point["evidence"] == "OBSERVED" for point in current["report"])
     assert check(teacher, "/courses/1001/analytics", 200)["completed"] == 1
+    mastery = check(student, "/courses/1001/mastery", 200)
+    assert any(point["evidence"] for point in mastery["points"])
+    assert all(row["model_version"] == "bkt-1" for row in mastery["history"])
+    cards = check(student, "/review/due", 200)
+    if not cards:
+        raise AssertionError("Expected a wrong assessment answer in the fixture")
+    card = cards[0]
+    exercise = check(student, "/review/cards/" + card["versionId"] + "/start", 200, "POST")
+    assert "answer" not in exercise
+    review_path = "/review/attempts/" + exercise["attemptId"] + "/answer"
+    review = check(student, review_path, 200, "POST", {"selection": [0]})
+    assert review["dueAt"] and check(student, review_path, 200, "POST", {"selection": [0]}) == review
+    check(student, review_path, 409, "POST", {"selection": [1]})
+    check(student, "/review/cards/" + card["versionId"] + "/start", 409, "POST")
+    history = check(student, "/courses/1001/mastery", 200)["history"]
+    keys = [(row["point_id"], row["event_key"]) for row in history]
+    assert len(keys) == len(set(keys)) and any(event == "review:" + exercise["attemptId"] for _, event in keys)
+    fixed = check(teacher, plan_base, 200, "POST", {"title": "Fixed comparison", "depth": 2,
+                                                   "durationSeconds": 60, "mode": "FIXED"})
+    assert fixed["state"] == "READY", fixed
+    check(teacher, plan_base + "/" + fixed["id"] + "/publish", 204, "POST")
+    assert any(plan["id"] == fixed["id"] and plan["mode"] == "FIXED" for plan in check(student, plan_base, 200))
+    inbox = check(student, "/notifications", 200)
+    assert len(inbox) >= 2 and inbox == check(student, "/notifications", 200)
+    check(student, "/notifications/" + inbox[0]["id"] + "/read", 204, "PUT")
+    assert check(student, "/notifications", 200)[0]["read_at"] is not None
+    check(teacher, "/notifications/" + inbox[0]["id"] + "/read", 404, "PUT")
+    assert check(teacher, "/notifications", 200)
+    assert check(teacher, cohort_path + "/analytics", 200)["students"][0]["recentAnswers"] > 0
+    print("BKT history, SM-2 replay and fixed plan passed")
+
     print("Assessment artifact, frozen versions, concurrent answer replay and teacher analytics passed")
 
+    published_lesson = check(teacher, "/courses/1001", 200)["lessons"][0]["id"]
+    check(student, "/chat/sessions", 404, "POST",
+          {"courseId": "1001", "lessonId": "99999999", "title": "Wrong chapter"})
     chat = check(student, "/chat/sessions", 200, "POST", {"courseId": "1001", "title": "Smoke"})
     chat_path = "/chat/sessions/" + chat["id"]
     assert check(student, chat_path, 200) == []
@@ -272,7 +340,7 @@ def main():
         a = check(admin, "/admin/recommendations/train", 200, "POST")
         b = check(admin, "/admin/recommendations/train", 200, "POST")
         assert a == b and a["state"] == "READY"
-        chat = check(student, "/chat/sessions", 200, "POST", {"courseId": "1001", "title": "Provider smoke"})
+        chat = check(student, "/chat/sessions", 200, "POST", {"courseId": "1001", "lessonId": published_lesson, "title": "Provider smoke"})
         chat_path = "/chat/sessions/" + chat["id"]
         stream = check(student, chat_path + "/messages", 200, "POST", {"text": "Explain sets"}, raw=True)
         assert b"event: delta" in stream and b"event: done" in stream

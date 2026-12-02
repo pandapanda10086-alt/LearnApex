@@ -54,7 +54,7 @@ class CourseController {
         for (var lesson : lessons) {
             long lessonId = ((Number)lesson.get("id")).longValue();
             lesson.put("resources", db.queryForList("""
-                SELECT id,title,url,state FROM resource WHERE lesson_id=?
+                SELECT id,title,url,state,file_name FROM resource WHERE lesson_id=?
                 AND (?=FALSE OR state='PUBLISHED') ORDER BY id
                 """, lessonId, student).stream().map(this::stringId).toList());
             if(!student) lesson.put("knowledgeIds",db.queryForList(
@@ -167,7 +167,11 @@ class CourseController {
         @PathVariable long id,@PathVariable long lesson,@PathVariable long resource,@RequestBody Content input) {
         editable(token,csrf,id);
         requireResource(id,lesson,resource);
-        db.update("UPDATE resource SET title=?,url=? WHERE id=?",title(input),url(input),resource);
+        if(count("SELECT COUNT(*) FROM resource_upload WHERE resource_id=?",resource)>0) {
+            db.update("UPDATE resource SET title=? WHERE id=?",title(input),resource);
+        } else {
+            db.update("UPDATE resource SET title=?,url=? WHERE id=?",title(input),url(input),resource);
+        }
     }
 
     @PostMapping("/courses/{id}/lessons/{lesson}/resources/{resource}/{action:publish|archive}")
@@ -210,6 +214,16 @@ class CourseController {
                 INSERT INTO lesson_progress(user_id,lesson_id,progress,last_at) VALUES (?,?,?,UTC_TIMESTAMP(3))
                 ON DUPLICATE KEY UPDATE progress=GREATEST(progress,?),last_at=UTC_TIMESTAMP(3)
                 """,actor.id(),input.lessonId(),input.progress(),input.progress());
+        }
+        if(nonce.equals(event.get("receipt")) && input.progress()>0) {
+            var exposure=db.queryForList("""
+                SELECT id FROM recommendation_exposure WHERE user_id=? AND course_id=?
+                    AND clicked_at>=UTC_TIMESTAMP(3)-INTERVAL 7 DAY ORDER BY clicked_at DESC,id DESC LIMIT 1
+                """,actor.id(),access.get(0).get("id"));
+            if(!exposure.isEmpty()) db.update("""
+                UPDATE recommendation_exposure SET started_at=COALESCE(started_at,UTC_TIMESTAMP(3))
+                WHERE id=? AND user_id=?
+                """,exposure.get(0).get("id"),actor.id());
         }
         int saved=db.queryForObject(
             "SELECT progress FROM lesson_progress WHERE user_id=? AND lesson_id=? FOR UPDATE",

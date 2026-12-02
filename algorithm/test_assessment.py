@@ -20,6 +20,13 @@ class AssessmentTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             build(bank, 4, "a" * 64)
 
+    def test_fixed_mode_uses_same_order_on_both_branches(self):
+        bank = [{"id": str(i), "difficulty": i, "groups": [[i]]} for i in range(1, 4)]
+        tree = build(list(reversed(bank)), 3, "b" * 64, "FIXED")["tree"]
+        self.assertEqual("1", tree["id"])
+        self.assertEqual(tree["correct"], tree["incorrect"])
+        self.assertEqual("2", tree["correct"]["id"])
+
     def test_recommendation_repeatability(self):
         events = [{"user": user, "course": course, "progress": 40}
                   for user, courses in [("u1", ["a", "b"]), ("u2", ["a", "b", "c"]), ("u3", ["a", "b", "c"])]

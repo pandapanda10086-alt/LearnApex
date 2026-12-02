@@ -1,7 +1,8 @@
 export const learnerPanel = {
-  props: ['user', 'course'],
+  props: ['user', 'course', 'lessonId'],
   data: () => ({ recommendations: null, sessions: [], session: null, turns: [], text: '', draft: '', message: '', busy: false }),
   mounted() { this.load() },
+  beforeUnmount() { this.observer?.disconnect() },
   methods: {
     fetch(path, method = 'GET', body) {
       return fetch('/api/v1' + path, { method, headers: {
@@ -13,9 +14,31 @@ export const learnerPanel = {
       if (!response.ok) throw Error('无法读取数据（' + response.status + '）')
       return response.json()
     },
+    mountedRecommendations() {
+      if (!this.recommendations?.courses.length) return
+      this.observer?.disconnect()
+      this.observer = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue
+          this.observer.unobserve(entry.target)
+          this.acknowledge(entry.target.dataset.exposure, 'SHOWN')
+        }
+      }, { threshold: 0.5 })
+      this.$el.querySelectorAll('[data-exposure]').forEach(element => this.observer.observe(element))
+    },
+    async acknowledge(id, action) {
+      try { await this.fetch('/recommendations/exposures/' + id, 'PUT', { action }) }
+      catch { /* Recommendations remain usable when telemetry is unavailable. */ }
+    },
+    async pick(item) {
+      await this.acknowledge(item.exposureId, 'CLICKED')
+      this.$emit('open-course', item.id)
+    },
     async load() {
       try {
         this.recommendations = await this.dataAt('/recommendations')
+        await this.$nextTick()
+        this.mountedRecommendations()
         this.sessions = await this.dataAt('/chat/sessions')
       } catch (error) { this.message = error.message }
     },
@@ -25,7 +48,7 @@ export const learnerPanel = {
     },
     async start() {
       const response = await this.fetch('/chat/sessions', 'POST', {
-        courseId: this.course?.id, title: this.course?.title?.slice(0, 120) ?? '学习答疑',
+        courseId: this.course?.id, lessonId: this.lessonId, title: this.course?.title?.slice(0, 120) ?? '学习答疑',
       })
       if (!response.ok) { this.message = '无法创建会话。'; return }
       const { id } = await response.json()
@@ -73,15 +96,15 @@ export const learnerPanel = {
     <button :disabled="busy" @click="load">更新推荐</button>
     <p v-if="recommendations && !recommendations.courses.length">暂没有可推荐的课程。</p>
     <ul v-if="recommendations">
-      <li v-for="item in recommendations.courses" :key="item.id">
-        <button @click="$emit('open-course', item.id)">{{item.title}}</button> · {{item.reason}}
+      <li v-for="item in recommendations.courses" :key="item.id" :data-exposure="item.exposureId">
+        <button @click="pick(item)">{{item.title}}</button> · {{item.reason}}
       </li>
       <li v-for="item in recommendations.weakPoints" :key="item.id">建议复习 {{item.name}}</li>
       <li v-for="item in recommendations.resources" :key="item.id"><a :href="item.url" target="_blank" rel="noopener noreferrer">{{item.title}}</a></li>
     </ul>
     <h2>AI 答疑</h2>
     <p role="status">{{message}}</p>
-    <button :disabled="busy" @click="start">新会话</button>
+    <button :disabled="busy" @click="start">{{lessonId ? '就本节提问' : '新会话'}}</button>
     <button v-for="item in sessions" :key="item.id" :disabled="busy" @click="open(item.id)">{{item.title}}</button>
     <section v-if="session">
       <button :disabled="busy" @click="remove">删除当前会话</button>

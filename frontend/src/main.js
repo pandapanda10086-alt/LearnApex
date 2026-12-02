@@ -6,11 +6,19 @@ import { assessmentPanel } from './assessment.js'
 import { learnerPanel } from './learner.js'
 import { operationsPanel } from './operations.js'
 
+import { masteryPanel } from './mastery.js'
+
+import { notificationsPanel } from './notifications.js'
+
+import { classesPanel } from './classes.js'
+
+import { accountAccess } from './account-access.js'
+
 createApp({
-  components: { bankPanel, assessmentPanel, learnerPanel, operationsPanel },
+  components: { bankPanel, assessmentPanel, learnerPanel, operationsPanel, masteryPanel, notificationsPanel, classesPanel, accountAccess },
   data: () => ({
     user: null, username: '', password: '', currentPassword: '', newPassword: '',
-    query: '', page: 1, courses: [], course: null, activeLesson: null, progress: 0, pending: null, tagging: null, tagText: '', editor: null, targetId: '', message: '', busy: false,
+    query: '', page: 1, courses: [], course: null, activeLesson: null, progress: 0, pending: null, tagging: null, tagText: '', uploadLesson: null, uploadTitle: '', uploadFile: null, editor: null, targetId: '', message: '', busy: false,
   }),
   async mounted() {
     try {
@@ -125,6 +133,22 @@ createApp({
         await this.openCourse(id, false)
       }
     },
+    async uploadResource(lesson) {
+      this.busy = true; this.message = ''
+      try {
+        const data = new FormData()
+        data.append('title', this.uploadTitle)
+        data.append('file', this.uploadFile)
+        const result = await fetch('/api/v1' + this.lessonPath(lesson) + '/files', {
+          method: 'POST', headers: { 'X-CSRF-Token': this.user.csrfToken }, body: data,
+        })
+        if (!result.ok) throw Error('上传失败。请使用 5 MB 以内的 PDF、PNG 或 JPEG。')
+        this.uploadLesson = null; this.uploadTitle = ''; this.uploadFile = null
+        await this.openCourse(this.course.id, false)
+        this.message = '课件已保存为草稿。'
+      } catch (error) { this.message = error.message }
+      finally { this.busy = false }
+    },
     async saveTags(lesson) {
       const points = this.tagText.trim() ? this.tagText.trim().split(/\s*[,，]\s*/) : []
       await this.run(this.lessonPath(lesson) + '/knowledge', 'PUT', { points }, () => {
@@ -156,11 +180,14 @@ createApp({
   template: `<main style="max-width:42rem;margin:4rem auto;padding:0 1rem;font:1rem system-ui">
     <h1>LearnApex</h1>
     <p role="status">{{message}}</p>
-    <form v-if="!user" @submit.prevent="signIn">
+    <template v-if="!user">
+    <form @submit.prevent="signIn">
       <p><label>账号 <input v-model.trim="username" required autocomplete="username"></label></p>
       <p><label>密码 <input v-model="password" type="password" required autocomplete="current-password"></label></p>
       <button :disabled="busy">登录</button>
     </form>
+    <account-access />
+    </template>
     <template v-else>
       <p>{{user.username}} · {{ {STUDENT:'学生', TEACHER:'教师', ADMIN:'管理员'}[user.role] }}</p>
       <button :disabled="busy" @click="signOut">退出</button>
@@ -196,6 +223,7 @@ createApp({
           @click="activeLesson = course.resumeLessonId; syncProgress()">继续学习</button>
         <bank-panel v-if="user.role !== 'STUDENT'" :key="course.id" :course="course" :user="user" />
         <assessment-panel v-if="user.role !== 'ADMIN'" :key="'assessment-' + course.id" :course="course" :user="user" />
+        <classes-panel v-if="user.role !== 'STUDENT'" :key="'classes-' + course.id" :course="course" :user="user" />
         <h3>章节</h3>
         <p v-if="!course.lessons.length">暂无章节。</p>
         <section v-for="lesson in course.lessons" :key="lesson.id">
@@ -214,6 +242,12 @@ createApp({
               <button :disabled="busy" @click="editContent(lessonPath(lesson), lesson, 'lesson')">编辑章节</button>
               <button v-if="lesson.state !== 'PUBLISHED'" :disabled="busy" @click="changeState(lessonPath(lesson), 'publish')">发布章节</button>
               <button v-if="lesson.state !== 'ARCHIVED'" :disabled="busy" @click="changeState(lessonPath(lesson), 'archive')">归档章节</button>
+              <button v-if="lesson.state !== 'ARCHIVED'" :disabled="busy" @click="uploadLesson = lesson.id">上传课件</button>
+              <form v-if="uploadLesson === lesson.id" @submit.prevent="uploadResource(lesson)">
+                <label>课件标题 <input v-model.trim="uploadTitle" required maxlength="120"></label>
+                <label>文件 <input type="file" accept="application/pdf,image/png,image/jpeg" required @change="uploadFile = $event.target.files[0]"></label>
+                <button :disabled="busy || !uploadFile">上传到草稿</button>
+              </form>
               <button :disabled="busy" @click="editContent(lessonPath(lesson) + '/resources', null, 'resource')">添加资源</button>
             </div>
             <ul>
@@ -221,7 +255,7 @@ createApp({
                 <a :href="resource.url" target="_blank" rel="noopener noreferrer">{{resource.title}}</a>
                 <template v-if="user.role !== 'STUDENT'"> {{stateLabel(resource.state)}}</template>
                 <template v-if="user.role === 'TEACHER' && course.state !== 'ARCHIVED'">
-                  <button :disabled="busy" @click="editContent(resourcePath(lesson, resource), resource, 'resource')">编辑资源</button>
+                  <button :disabled="busy" @click="editContent(resourcePath(lesson, resource), resource, resource.file_name ? 'upload' : 'resource')">编辑资源</button>
                   <button v-if="resource.state !== 'PUBLISHED'" :disabled="busy" @click="changeState(resourcePath(lesson, resource), 'publish')">发布资源</button>
                   <button v-if="resource.state !== 'ARCHIVED'" :disabled="busy" @click="changeState(resourcePath(lesson, resource), 'archive')">归档资源</button>
                 </template>
@@ -235,16 +269,18 @@ createApp({
         </section>
       </article>
       <form v-if="editor" @submit.prevent="saveContent">
-        <h2>{{editor.method === 'POST' ? '新建' : '编辑'}}{{ {course:'课程', lesson:'章节', resource:'资源'}[editor.kind] }}</h2>
+        <h2>{{editor.method === 'POST' ? '新建' : '编辑'}}{{ {course:'课程', lesson:'章节', resource:'资源', upload:'课件'}[editor.kind] }}</h2>
         <p><label>标题 <input v-model.trim="editor.title" maxlength="120" required></label></p>
         <p v-if="editor.kind === 'resource'"><label>HTTPS 链接 <input type="url" v-model.trim="editor.url" required></label></p>
-        <p v-else><label>{{editor.kind === 'lesson' ? '正文' : '课程说明'}} <textarea v-model="editor.description" maxlength="12000"></textarea></label></p>
+        <p v-else-if="editor.kind !== 'upload'"><label>{{editor.kind === 'lesson' ? '正文' : '课程说明'}} <textarea v-model="editor.description" maxlength="12000"></textarea></label></p>
         <button :disabled="busy">保存</button>
         <button type="button" :disabled="busy" @click="editor = null">取消</button>
       </form>
 
-      <learner-panel v-if="user.role === 'STUDENT'" :course="course" :user="user" @open-course="openCourse" />
+      <mastery-panel v-if="user.role === 'STUDENT'" :course="course" :user="user" />
+      <learner-panel v-if="user.role === 'STUDENT'"  :course="course" :lesson-id="activeLesson" :user="user" @open-course="openCourse" />
       <operations-panel v-if="user.role === 'ADMIN'" :user="user" />
+      <notifications-panel :user="user" />
       <h2>修改密码</h2>
       <form @submit.prevent="changePassword">
         <p><label>原密码 <input v-model="currentPassword" type="password" autocomplete="current-password" required></label></p>

@@ -3,6 +3,15 @@ spring:
     redis:
       connect-timeout: 2s
       timeout: 2s
+  mail:
+    properties:
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   mvc:
     async:
       request-timeout: 65s

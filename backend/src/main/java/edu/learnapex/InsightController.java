@@ -89,7 +89,27 @@ class InsightController {
     }
 
 
+    record ExposureEvent(String action) {}
+
+    @PutMapping("/recommendations/exposures/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void acknowledge(@PathVariable String id,@RequestBody ExposureEvent input,
+        @CookieValue(name="learnapex_session",required=false) String token,
+        @RequestHeader(name="X-CSRF-Token",required=false) String csrf) {
+        var actor=identity.requireWrite(token,csrf).account();
+        if(!actor.role().equals("STUDENT")) throw failure(403);
+        if(!id.matches("[a-f0-9-]{36}") || input.action()==null ||
+            !Set.of("SHOWN","CLICKED").contains(input.action())) throw failure(422);
+        String sql=input.action().equals("SHOWN")?
+            "UPDATE recommendation_exposure SET shown_at=COALESCE(shown_at,UTC_TIMESTAMP(3))":
+            "UPDATE recommendation_exposure SET shown_at=COALESCE(shown_at,UTC_TIMESTAMP(3)), clicked_at=COALESCE(clicked_at,UTC_TIMESTAMP(3))";
+        if(db.update(sql+" WHERE id=? AND user_id=?",id,actor.id())==0 &&
+            db.queryForList("SELECT id FROM recommendation_exposure WHERE id=? AND user_id=?",id,actor.id()).isEmpty())
+            throw failure(404);
+    }
+
     @GetMapping("/recommendations")
+    @org.springframework.transaction.annotation.Transactional
     Map<String,Object> recommendations(@CookieValue(name="learnapex_session",required=false) String token) {
         var actor=identity.requireSession(token).account();
         if(!actor.role().equals("STUDENT")) throw failure(403);
@@ -116,6 +136,21 @@ class InsightController {
                 weakPoints.add(Map.of("id",tag.path("id").asText(),"name",tag.path("name").asText(),"courseId",course));
             }
         }
+        var tracked=db.queryForList("""
+            SELECT CAST(k.id AS CHAR) id,k.name,CAST(k.course_id AS CHAR) courseId,m.probability
+            FROM knowledge_mastery m JOIN knowledge_point k ON k.id=m.knowledge_id
+            JOIN course c ON c.id=k.course_id
+            WHERE m.user_id=? AND m.evidence_count>=2 AND m.probability<0.60 AND c.state='PUBLISHED'
+            ORDER BY m.probability,k.id
+            """,actor.id());
+        var strongest=new HashMap<String,Map<String,Object>>();
+        for(var point:tracked) {
+            String course=point.get("courseId").toString();
+            strongest.putIfAbsent(course,point);
+            weakCourses.add(course);
+            if(weakPoints.stream().noneMatch(old->old.get("id").equals(point.get("id")))) weakPoints.add(point);
+        }
+
         var candidates=db.queryForList("""
             SELECT CAST(c.id AS CHAR) id,c.title,
                 (SELECT COUNT(DISTINCT e.user_id) FROM learning_event e JOIN lesson l ON l.id=e.lesson_id
@@ -130,8 +165,10 @@ class InsightController {
             double u=maxUser==0?0:cf.path("userCf").asDouble()/maxUser;
             double i=maxItem==0?0:cf.path("itemCf").asDouble()/maxItem;
             boolean weak=weakCourses.contains(id);
-            candidate.put("score",.35*u+.35*i+(weak?.30:0));
-            candidate.put("reason",weak?"复习诊断中的薄弱知识点":u+i>0?"相似学习者和课程的学习记录":"近期参与人数");
+            var trackedPoint=strongest.get(id);
+            double deficit=trackedPoint==null?0:1-((Number)trackedPoint.get("probability")).doubleValue();
+            candidate.put("score",.30*u+.30*i+(weak?.20:0)+.20*deficit);
+            candidate.put("reason",trackedPoint!=null?"巩固薄弱知识点："+trackedPoint.get("name"):weak?"复习诊断中的薄弱知识点":u+i>0?"相似学习者和课程的学习记录":"近期参与人数");
         }
         candidates.sort(Comparator.<Map<String,Object>>comparingDouble(item->((Number)item.get("score")).doubleValue()).reversed()
             .thenComparing(Comparator.comparingLong((Map<String,Object> item)->((Number)item.get("popularity")).longValue()).reversed())
@@ -152,7 +189,19 @@ class InsightController {
             ORDER BY matches DESC,r.id LIMIT 5
             """,params.toArray()));
         }
-        return Map.of("courses",candidates.stream().limit(10).toList(),"weakPoints",weakPoints,
+        var visible=candidates.stream().limit(10).toList();
+        String version=batches.isEmpty()?"live-popular":batches.get(0).get("version").toString();
+        Object batch=batches.isEmpty()?null:batches.get(0).get("id");
+        int rank=0;
+        for(var item:visible) {
+            String exposure=UUID.randomUUID().toString();
+            db.update("""
+                INSERT INTO recommendation_exposure(id,user_id,course_id,rank_no,model_version,model_batch_id,reason,issued_at)
+                VALUES (?,?,?,?,?,?,?,UTC_TIMESTAMP(3))
+                """,exposure,actor.id(),item.get("id"),++rank,version,batch,item.get("reason"));
+            item.put("exposureId",exposure);
+        }
+        return Map.of("courses",visible,"weakPoints",weakPoints,
             "resources",resources,"version",batches.isEmpty()?"live-popular":batches.get(0).get("version"));
     }
 

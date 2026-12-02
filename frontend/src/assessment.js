@@ -1,7 +1,7 @@
 export const assessmentPanel = {
   props: ['user', 'course'],
   data: () => ({
-    plans: [], title: '', depth: 3, duration: 120, selection: [], attempt: null, planId: null,
+    plans: [], title: '', mode: 'ADAPTIVE', depth: 3, duration: 120, selection: [], attempt: null, planId: null,
     pending: null, analytics: null, busy: false, message: '',
   }),
   mounted() { this.load() },
@@ -29,7 +29,7 @@ export const assessmentPanel = {
     },
     async build() {
       const result = await this.request(this.coursePath() + '/assessments', 'POST',
-        { title: this.title, depth: this.depth, durationSeconds: this.duration })
+        { title: this.title, depth: this.depth, durationSeconds: this.duration, mode: this.mode })
       if (result) { await this.load(); this.message = result.failure ?? '构建完成，等待发布。' }
     },
     async publish(id) {
@@ -58,10 +58,11 @@ export const assessmentPanel = {
       <p><label>计划名称 <input v-model.trim="title" required maxlength="120"></label></p>
       <p><label>题数上限 <input v-model.number="depth" type="number" min="1" max="10" required></label>
       <label>限时（秒） <input v-model.number="duration" type="number" min="60" max="3600" required></label></p>
+      <label>组卷方式 <select v-model="mode"><option value="ADAPTIVE">自适应</option><option value="FIXED">固定题序</option></select></label>
       <button :disabled="busy">从已发布题库构建</button>
     </form>
     <ul><li v-for="plan in plans" :key="plan.id">
-      {{plan.title}} · {{plan.depth}} 题 · {{plan.duration_sec}} 秒
+      {{plan.title}} · {{plan.mode === 'FIXED' ? '固定题序' : '自适应'}} · {{plan.depth}} 题 · {{plan.duration_sec}} 秒
       <template v-if="user.role === 'TEACHER'">
         <span> {{ {READY:'待发布', PUBLISHED:'已发布', FAILED:'构建失败', BUILDING:'构建中'}[plan.state] }} {{plan.failure}}</span>
         <details v-if="plan.input_digest"><summary>构建记录</summary>

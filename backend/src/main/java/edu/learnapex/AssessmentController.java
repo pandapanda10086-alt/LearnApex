@@ -23,17 +23,18 @@ class AssessmentController {
     private final IdentityController identity;
     private final ObjectMapper json;
     private final RestClient python;
+    private final MasteryService mastery;
 
-    AssessmentController(JdbcTemplate db, IdentityController identity, ObjectMapper json,
+    AssessmentController(JdbcTemplate db, IdentityController identity, ObjectMapper json, MasteryService mastery,
                          @Value("${learnapex.algorithm-url}") String algorithm) {
-        this.db=db; this.identity=identity; this.json=json;
+        this.db=db; this.identity=identity; this.json=json; this.mastery=mastery;
         var factory=new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(2));
         factory.setReadTimeout(Duration.ofSeconds(25));
         python=RestClient.builder().baseUrl(algorithm).requestFactory(factory).build();
     }
 
-    record Plan(String title,int depth,int durationSeconds) {}
+    record Plan(String title,int depth,int durationSeconds,String mode) {}
     record Submission(String eventId,String versionId,List<Integer> selection) {}
 
     @GetMapping("/courses/{course}/assessments")
@@ -42,7 +43,7 @@ class AssessmentController {
         boolean student=actor.role().equals("STUDENT");
         scope(course,actor,student,false);
         return db.queryForList("""
-            SELECT CAST(id AS CHAR) id,title,state,depth,duration_sec,algorithm_version,input_digest,artifact_digest,failure
+            SELECT CAST(id AS CHAR) id,title,state,depth,duration_sec,mode,algorithm_version,input_digest,artifact_digest,failure
             FROM assessment_build WHERE course_id=? AND (?=FALSE OR state='PUBLISHED') ORDER BY id DESC
             """,course,student);
     }
@@ -55,6 +56,8 @@ class AssessmentController {
         scope(course,actor,false,false);
         if(input.title()==null || input.title().isBlank() || input.title().length()>120 ||
            input.durationSeconds()<60 || input.durationSeconds()>3600 || input.depth()<1 || input.depth()>10) throw fail(422);
+        String mode=input.mode()==null?"ADAPTIVE":input.mode();
+        if(!Set.of("ADAPTIVE","FIXED").contains(mode)) throw fail(422);
         var questions=db.queryForList("""
             SELECT CAST(v.id AS CHAR) id,v.difficulty FROM question q
             JOIN question_version v ON q.active_version_id=v.id
@@ -64,14 +67,14 @@ class AssessmentController {
         String data=write(questions);
         String digest=hash(data);
         long id=insert("""
-            INSERT INTO assessment_build(course_id,author_id,title,depth,duration_sec,input_digest,input_data)
-            VALUES (?,?,?,?,?,?,?)
-            """,course,actor.id(),input.title().strip(),input.depth(),input.durationSeconds(),digest,data);
+            INSERT INTO assessment_build(course_id,author_id,title,depth,duration_sec,input_digest,input_data,mode)
+            VALUES (?,?,?,?,?,?,?,?)
+            """,course,actor.id(),input.title().strip(),input.depth(),input.durationSeconds(),digest,data,mode);
         try {
             if(questions.size()<input.depth() || questions.size()>150) throw new IllegalArgumentException("Bank must contain depth–150 published questions");
             String artifact=python.post().uri("/internal/assessment/build").body(Map.of(
-                "inputDigest",digest,"depth",input.depth(),"questions",questions)).retrieve().body(String.class);
-            JsonNode parsed=validate(data,digest,input.depth(),artifact);
+                "inputDigest",digest,"depth",input.depth(),"questions",questions,"mode",mode)).retrieve().body(String.class);
+            JsonNode parsed=validate(data,digest,input.depth(),artifact,mode);
             db.update("""
                 UPDATE assessment_build SET artifact=?,artifact_digest=?,algorithm_version=?,state='READY' WHERE id=?
                 """,artifact,hash(artifact),parsed.path("version").asText(),id);
@@ -96,7 +99,7 @@ class AssessmentController {
         try {
             if(artifact==null || !hash(artifact).equals(row.get("artifact_digest"))) throw new IllegalArgumentException();
             var validated=validate((String)row.get("input_data"),(String)row.get("input_digest"),
-                ((Number)row.get("depth")).intValue(),artifact);
+                ((Number)row.get("depth")).intValue(),artifact,row.get("mode").toString());
             if(!validated.path("version").asText().equals(row.get("algorithm_version")))
                 throw new IllegalArgumentException();
         } catch(RuntimeException exception) { throw fail(422); }
@@ -156,8 +159,11 @@ class AssessmentController {
         if(input.selection().stream().anyMatch(index->index<0 || index>=size) ||
            (!"MULTIPLE".equals(question.get("type")) && input.selection().size()!=1)) throw fail(422);
         boolean correct=read(selection).equals(read(question.get("answer").toString()));
-        db.update("INSERT INTO assessment_answer VALUES (?,?,?,?,?,?)",attempt.get("id"),branch.length(),
+        db.update("INSERT INTO assessment_answer(attempt_id,step,version_id,request_key,selection,correct,answered_at) VALUES (?,?,?,?,?,?,UTC_TIMESTAMP(3))",attempt.get("id"),branch.length(),
             input.versionId(),input.eventId(),selection,correct);
+        long version=Long.parseLong(input.versionId());
+        if(!correct) mastery.enqueue(actor.id(),version);
+        mastery.record(actor.id(),version,"assessment:"+attempt.get("id")+":"+branch.length(),correct);
         String next=branch+(correct?"1":"0");
         db.update("UPDATE assessment_attempt SET branch=? WHERE id=?",next,attempt.get("id"));
         attempt.put("branch",next);
@@ -263,12 +269,12 @@ class AssessmentController {
         return new ArrayList<>(grouped.values());
     }
 
-    private JsonNode validate(String input,String digest,int depth,String artifact) {
+    private JsonNode validate(String input,String digest,int depth,String artifact,String mode) {
         if(artifact==null || artifact.length()>2500000 || !hash(input).equals(digest))
             throw new IllegalArgumentException("Artifact or input digest invalid");
         var result=read(artifact);
         if(!"assessment-1".equals(result.path("version").asText()) ||
-            !digest.equals(result.path("inputDigest").asText()) || depth!=result.path("depth").asInt())
+            !digest.equals(result.path("inputDigest").asText()) || depth!=result.path("depth").asInt() || !mode.equals(result.path("mode").asText("ADAPTIVE")))
             throw new IllegalArgumentException("Artifact version, depth or digest mismatch");
         Set<String> ids=new HashSet<>();
         read(input).forEach(item->ids.add(item.path("id").asText()));

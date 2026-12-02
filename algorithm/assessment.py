@@ -3,7 +3,7 @@ from relations import forest, normalize, relation
 VERSION = "assessment-1"
 
 
-def build(questions, depth, digest):
+def build(questions, depth, digest, mode="ADAPTIVE"):
     if not 1 <= depth <= min(10, len(questions)) or len(questions) > 150:
         raise ValueError("Depth must be 1–10 and the bank must contain depth–150 questions")
     by_id = {item["id"]: item for item in questions}
@@ -32,6 +32,8 @@ def build(questions, depth, digest):
             key not in neighbors.get(previous, ()),
             int(key),
         ))
+        if mode == "FIXED":
+            chosen = min(by_id.keys() - used, key=int)
         args = remaining - 1, used | {chosen}, observed | points[chosen]
         return {
             "id": chosen,
@@ -39,5 +41,5 @@ def build(questions, depth, digest):
             "incorrect": tree(*args, max(1, target - 1), chosen),
         }
 
-    return {"version": VERSION, "inputDigest": digest, "depth": depth, "graph": graph,
+    return {"version": VERSION, "inputDigest": digest, "depth": depth, "mode": mode, "graph": graph,
             "forest": [list(edge) for edge in edges], "duplicates": duplicates, "tree": tree(depth, set(), set(), 3)}

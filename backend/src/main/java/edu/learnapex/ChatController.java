@@ -40,7 +40,7 @@ class ChatController {
         this.modelUrl=modelUrl; this.modelKey=modelKey; this.modelName=modelName; this.timeout=Math.max(1,Math.min(55,timeout));
     }
 
-    record Start(Long courseId,String title) {}
+    record Start(Long courseId,Long lessonId,String title) {}
     record Ask(String text) {}
 
     @GetMapping
@@ -56,8 +56,9 @@ class ChatController {
         if(input.title()==null || input.title().isBlank() || input.title().length()>120) throw fail(422);
         if(input.courseId()!=null && db.queryForList("SELECT id FROM course WHERE id=? AND state='PUBLISHED'",input.courseId()).isEmpty())
             throw fail(404);
-        return Map.of("id",Long.toString(insert("INSERT INTO chat_session(user_id,course_id,title) VALUES (?,?,?)",
-            actor.id(),input.courseId(),input.title().strip())));
+        if(input.lessonId()!=null) chapter(input.courseId(),input.lessonId());
+        return Map.of("id",Long.toString(insert("INSERT INTO chat_session(user_id,course_id,lesson_id,title) VALUES (?,?,?,?)",
+            actor.id(),input.courseId(),input.lessonId(),input.title().strip())));
     }
 
     @GetMapping("/{id}")
@@ -82,6 +83,7 @@ class ChatController {
         @RequestHeader(name="X-CSRF-Token",required=false) String csrf) {
         long user=student(identity.requireWrite(token,csrf).account()).id();
         var session=own(id,user);
+        var lesson=session.get("lesson_id")==null?Map.<String,Object>of():chapter(session.get("course_id"),session.get("lesson_id"));
         if(input.text()==null || input.text().isBlank() || input.text().length()>2000) throw fail(422);
         if(modelUrl.isBlank() || modelKey.isBlank() || modelName.isBlank()) throw fail(503);
         if(redis.execute(RATE,List.of("learnapex:chat-rate:"+user))>10) throw fail(429);
@@ -103,7 +105,13 @@ class ChatController {
                 messages.add(Map.of("role","user","content",turn.get("question").toString()));
                 messages.add(Map.of("role","assistant","content",turn.get("answer").toString()));
             }
-            messages.add(Map.of("role","user","content",input.text()));
+            String question=input.text();
+            if(!lesson.isEmpty()) {
+                String body=lesson.get("body").toString();
+                question="【章节参考资料】\n"+lesson.get("title")+"\n"+body.substring(0,Math.min(body.length(),6000))
+                    +"\n【学生问题】\n"+question;
+            }
+            messages.add(Map.of("role","user","content",question));
             URI endpoint=URI.create(modelUrl);
             Map<String,Object> payload=new LinkedHashMap<>(Map.of(
                 "model",modelName,"stream",true,"messages",messages));
@@ -168,8 +176,17 @@ class ChatController {
         out.flush();
     }
 
+    private Map<String,Object> chapter(Object course,Object lesson) {
+        var rows=db.queryForList("""
+            SELECT l.title,l.body FROM lesson l JOIN course c ON c.id=l.course_id
+            WHERE c.id=? AND l.id=? AND c.state='PUBLISHED' AND l.state='PUBLISHED'
+            """,course,lesson);
+        if(rows.isEmpty()) throw fail(404);
+        return rows.get(0);
+    }
+
     private Map<String,Object> own(long id,long user) {
-        var rows=db.queryForList("SELECT course_id FROM chat_session WHERE id=? AND user_id=?",id,user);
+        var rows=db.queryForList("SELECT course_id,lesson_id FROM chat_session WHERE id=? AND user_id=?",id,user);
         if(rows.isEmpty()) throw fail(404);
         return rows.get(0);
     }
